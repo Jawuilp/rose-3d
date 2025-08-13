@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Corazón de Cubos 3D Interactivo</title>
+    <!-- Incluimos Tailwind CSS para una interfaz limpia y moderna -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #1a202c; /* Fondo oscuro */
+            color: white;
+            margin: 0;
+            overflow: hidden; /* Oculta el desbordamiento para que el canvas llene la pantalla */
+        }
+        canvas {
+            display: block;
+            cursor: grab;
+        }
+        canvas:active {
+            cursor: grabbing;
+        }
+        #info-container {
+            position: absolute;
+            top: 2rem;
+            left: 2rem;
+            pointer-events: none; /* Para que no interfiera con los eventos del mouse en el canvas */
+        }
+    </style>
+</head>
+<body>
+    <div id="info-container" class="bg-gray-800 bg-opacity-70 p-4 rounded-lg shadow-lg">
+        <h1 class="text-2xl font-bold mb-2">Corazón de Cubos 3D</h1>
+        <p class="text-sm">Arrastra para girar</p>
+    </div>
+
+    <!-- Incluimos la librería Three.js desde un CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <script>
+        // Declaramos las variables globales.
+        let scene, camera, renderer, heartGroup;
+        let isMouseDown = false;
+        let initialHeartY = 0; // Guardará la posición Y inicial del corazón para la animación
+        let previousMousePosition = {
+            x: 0,
+            y: 0
+        };
+
+        // Esta función inicializa toda la configuración 3D.
+        function init() {
+            // 1. Configuración de la escena
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x1a202c);
+
+            // Creamos un grupo para contener todos los cubos.
+            heartGroup = new THREE.Group();
+            scene.add(heartGroup);
+
+            // 2. Configuración de la cámara
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.z = 20; // Ajustamos la posición de la cámara para la nueva forma
+
+            // 3. Configuración del renderizador
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            document.body.appendChild(renderer.domElement);
+
+            // 4. Luces
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            directionalLight.position.set(5, 10, 7.5);
+            scene.add(directionalLight);
+
+            // 5. Creamos la forma del corazón con cubos
+            createHeartFromCubes();
+            
+            // Centramos el grupo del corazón y guardamos su posición Y inicial
+            const box = new THREE.Box3().setFromObject(heartGroup);
+            const center = box.getCenter(new THREE.Vector3());
+            heartGroup.position.sub(center);
+            initialHeartY = heartGroup.position.y; // Guardamos la posición Y después de centrarlo
+
+
+            // 6. Añadimos listeners para los eventos del mouse y de la ventana
+            renderer.domElement.addEventListener('mousedown', onMouseDown);
+            renderer.domElement.addEventListener('mousemove', onMouseMove);
+            renderer.domElement.addEventListener('mouseup', onMouseUp);
+            renderer.domElement.addEventListener('mouseout', onMouseUp); // También se detiene si el mouse sale del canvas
+            window.addEventListener('resize', onWindowResize, false);
+        }
+
+        // Esta función crea un cubo y lo añade al grupo del corazón.
+        function createCube(x, y, z, color) {
+            const geometry = new THREE.BoxGeometry(1, 1, 1); // Geometría de un cubo
+            const material = new THREE.MeshStandardMaterial({ color: color, roughness: 0.5, metalness: 0.1 });
+            const cube = new THREE.Mesh(geometry, material);
+            cube.position.set(x, y, z);
+            heartGroup.add(cube);
+        }
+
+        // Se ha mejorado la forma del corazón usando una ecuación paramétrica para un resultado más suave.
+        function createHeartFromCubes() {
+            const colors = [0xef4444, 0xdc2626, 0xb91c1c]; // Tonos de rojo
+            const scale = 0.5; // Escala para ajustar el tamaño del corazón
+
+            for (let t = 0; t < 2 * Math.PI; t += 0.1) {
+                // Ecuación paramétrica para un corazón 2D
+                let x = 16 * Math.pow(Math.sin(t), 3);
+                let y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+                
+                // Creamos varias capas para dar profundidad
+                for (let z = -2; z <= 2; z += 1) {
+                    const randomColor = colors[Math.floor(Math.random() * colors.length)];
+                    createCube(x * scale, y * scale, z * scale, randomColor);
+                }
+            }
+        }
+        
+        // --- Funciones para el control con el mouse ---
+
+        function onMouseDown(event) {
+            isMouseDown = true;
+            previousMousePosition.x = event.clientX;
+            previousMousePosition.y = event.clientY;
+        }
+
+        function onMouseMove(event) {
+            if (!isMouseDown) {
+                return;
+            }
+
+            const deltaX = event.clientX - previousMousePosition.x;
+            const deltaY = event.clientY - previousMousePosition.y;
+
+            // La rotación se basa en cuánto se ha movido el mouse
+            heartGroup.rotation.y += deltaX * 0.005;
+            heartGroup.rotation.x += deltaY * 0.005;
+
+            previousMousePosition.x = event.clientX;
+            previousMousePosition.y = event.clientY;
+        }
+
+        function onMouseUp() {
+            isMouseDown = false;
+        }
+
+        // Esta función se ejecuta en cada cuadro para animar la escena.
+        function animate() {
+            requestAnimationFrame(animate);
+
+            // Nuevo: Efecto de flotación suave usando una onda sinusoidal
+            const time = Date.now() * 0.0008; // Usamos el tiempo para una animación consistente y suave
+            // Añadimos la oscilación a la posición Y inicial (ya centrada)
+            heartGroup.position.y = initialHeartY + (Math.sin(time) * 0.7);
+
+            renderer.render(scene, camera);
+        }
+
+        // Función para ajustar el tamaño cuando se redimensiona la ventana.
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // Iniciamos la aplicación cuando la ventana se carga.
+        window.onload = function() {
+            init();
+            animate();
+        };
+    </script>
+</body>
+</html>
